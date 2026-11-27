@@ -3,40 +3,71 @@
   "enabled": true,
   "sslRequired": "external",
   "accessTokenLifespan": 300,
-  "registrationAllowed": false,
+  "registrationAllowed": true,
+  "defaultRole": {
+    "name": "default-roles-mercatus"
+  },
   "roles": {
     "realm": [
-      { "name": "CUSTOMER", "description": "Customer buying from the store" },
-      { "name": "OPERATOR", "description": "Operations staff: orders, stock, failures" },
+      {
+        "name": "CUSTOMER",
+        "description": "Customer buying from the store"
+      },
+      {
+        "name": "OPERATOR",
+        "description": "Operations staff: orders, stock, failures"
+      },
       {
         "name": "ADMIN",
         "description": "Administrator: everything an operator does plus catalog management",
         "composite": true,
-        "composites": { "realm": ["OPERATOR"] }
+        "composites": {
+          "realm": [
+            "OPERATOR"
+          ]
+        }
       },
-      { "name": "SERVICE", "description": "Internal service account calling other services" }
+      {
+        "name": "SERVICE",
+        "description": "Internal service account calling other services"
+      },
+      {
+        "name": "default-roles-mercatus",
+        "description": "Roles granted to every new user, including self-registered ones",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "CUSTOMER"
+          ],
+          "client": {
+            "account": [
+              "view-profile",
+              "manage-account"
+            ]
+          }
+        }
+      }
     ]
   },
   "clients": [
-    {
-      "clientId": "mercatus-cli",
-      "name": "Mercatus local CLI and Postman",
-      "enabled": true,
-      "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": true,
-      "serviceAccountsEnabled": false,
-      "redirectUris": ["https://oauth.pstmn.io/v1/callback", "http://localhost/*"],
-      "webOrigins": [],
-      "attributes": { "pkce.code.challenge.method": "S256" }
-    },
     {
       "clientId": "order-service",
       "name": "Order service",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "order-service-dev-secret",
+      "secret": "${ORDER_SERVICE_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "customer-service",
+      "name": "Customer service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CUSTOMER_SERVICE_CLIENT_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true
@@ -44,50 +75,35 @@
   ],
   "users": [
     {
-      "username": "customer1",
-      "email": "customer1@mercatus.local",
-      "firstName": "Customer",
-      "lastName": "One",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "customer1", "temporary": false }],
-      "realmRoles": ["CUSTOMER"]
-    },
-    {
-      "username": "customer2",
-      "email": "customer2@mercatus.local",
-      "firstName": "Customer",
-      "lastName": "Two",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "customer2", "temporary": false }],
-      "realmRoles": ["CUSTOMER"]
-    },
-    {
-      "username": "operator",
-      "email": "operator@mercatus.local",
-      "firstName": "Store",
-      "lastName": "Operator",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "operator", "temporary": false }],
-      "realmRoles": ["OPERATOR"]
-    },
-    {
-      "username": "admin",
-      "email": "admin@mercatus.local",
-      "firstName": "Store",
-      "lastName": "Admin",
-      "enabled": true,
-      "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
-      "realmRoles": ["ADMIN"]
-    },
-    {
       "username": "service-account-order-service",
       "enabled": true,
       "serviceAccountClientId": "order-service",
-      "realmRoles": ["SERVICE"]
+      "realmRoles": [
+        "SERVICE"
+      ]
+    },
+    {
+      "username": "service-account-customer-service",
+      "enabled": true,
+      "serviceAccountClientId": "customer-service",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
     }
-  ]
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
 }

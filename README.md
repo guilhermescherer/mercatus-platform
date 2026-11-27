@@ -46,6 +46,8 @@ o comando de inicialização com os padrões, a partir da sua própria pasta.
 | `KEYCLOAK_PORT` | `8180` | Porta do Keycloak publicada no host (perfil `security`); faz parte do issuer dos tokens |
 | `KEYCLOAK_ADMIN` | `admin` | Usuário do console administrativo (realm `master`) |
 | `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Senha desse usuário |
+| `ORDER_SERVICE_CLIENT_SECRET` | `order-service-dev-secret` | Secret do cliente `order-service`, aplicado na importação do realm |
+| `CUSTOMER_SERVICE_CLIENT_SECRET` | `customer-service-dev-secret` | Secret do cliente `customer-service`, aplicado na importação do realm |
 
 O script `compose/initdb/01-create-databases.sql` cria `catalog`, `customer`,
 `inventory`, `order` e `keycloak` e concede privilégios ao usuário `mercatus`. Portanto, trocar
@@ -141,7 +143,7 @@ database `keycloak` do Postgres, por isso exige também o perfil `core`:
 
 ```bash
 docker compose -f compose/docker-compose.yml --profile core --profile security config --quiet
-docker compose -f compose/docker-compose.yml --profile core --profile security up -d --wait
+docker compose -f compose/docker-compose.yml --profile core --profile security up -d
 ```
 
 Em um volume do Postgres criado antes deste perfil, crie o database uma vez,
@@ -158,31 +160,51 @@ gestão 9000, interna ao container.
 
 ### Realm `mercatus`
 
-O realm é versionado em `compose/keycloak/mercatus-realm.json` e importado na
-subida (`--import-realm`). O issuer dos tokens é
-`http://localhost:8180/realms/mercatus`; os serviços rodando no host usam esse
-valor para validar os tokens.
+O realm é dividido em duas partes:
 
-| Item | Valor |
-|---|---|
-| Papéis de realm | `CUSTOMER`, `OPERATOR`, `ADMIN` (composto: inclui `OPERATOR`), `SERVICE` |
-| Usuários de teste | `customer1`, `customer2` (`CUSTOMER`), `operator` (`OPERATOR`), `admin` (`ADMIN`); senha igual ao usuário |
-| Cliente `mercatus-cli` | público, para obter tokens de usuário: fluxo padrão com PKCE (callback do Postman) e *direct access grants* |
-| Cliente `order-service` | confidencial, só *service accounts* (client credentials), papel `SERVICE`, secret `order-service-dev-secret` |
-| Validade do access token | 5 minutos |
+| Arquivo | Conteúdo | Ambientes |
+|---|---|---|
+| `compose/keycloak/mercatus-realm.json` | o realm base: configurações, papéis, papel padrão e o cliente `order-service`, com o secret vindo da variável `ORDER_SERVICE_CLIENT_SECRET` | todos |
+| `compose/keycloak-local/local-seed.json` | a semente de laboratório: o cliente `mercatus-dev-tools` e os usuários de teste | só local |
+
+O Keycloak importa o realm base na subida (`--import-realm`), substituindo
+`${ORDER_SERVICE_CLIENT_SECRET}` pelo valor do ambiente. Em seguida, o container
+`keycloak-local-seed` (perfil `security`) aplica a semente pela API de *partial
+import*, com `ifResourceExists: SKIP`: ele roda a cada `up`, termina com código 0
+e não duplica nem sobrescreve o que já existe. O issuer dos tokens é
+`http://localhost:8180/realms/mercatus`.
+
+| Item | Valor | Origem |
+|---|---|---|
+| Papéis de realm | `CUSTOMER`, `OPERATOR`, `ADMIN` (composto: inclui `OPERATOR`), `SERVICE` | base |
+| Papel padrão (`default-roles-mercatus`) | `CUSTOMER`, mais `view-profile` e `manage-account` do cliente `account` (página "minha conta") e os papéis internos `offline_access` e `uma_authorization` do Keycloak | base |
+| Autocadastro | habilitado na página de login | base |
+| Perfil de usuário | só `username` e `email` (sem nome e sobrenome: o nome do cliente é guardado pelo Customer) | base |
+| Validade do access token | 5 minutos | base |
+| Cliente `order-service` | confidencial, só *service accounts* (client credentials), papel `SERVICE`; secret de `ORDER_SERVICE_CLIENT_SECRET` | base |
+| Cliente `customer-service` | confidencial, só *service accounts*, com o papel `manage-users` do cliente `realm-management` (bloquear e liberar login pela Admin API); secret de `CUSTOMER_SERVICE_CLIENT_SECRET` | base |
+| Cliente `mercatus-dev-tools` | público, para obter tokens de usuário: fluxo padrão com PKCE (callback do Postman e `http://localhost/*`) e *direct access grants* | semente local |
+| Usuários de teste | `customer1`, `customer2` (`CUSTOMER`), `operator` (`OPERATOR`), `admin` (`ADMIN`); senha igual ao usuário | semente local |
 
 Os papéis chegam no token em `realm_access.roles`. Como `ADMIN` é composto, o
-token do administrador traz `ADMIN` e `OPERATOR`.
+token do administrador traz `ADMIN` e `OPERATOR`. Os usuários de teste têm só os
+papéis declarados na semente; qualquer usuário novo (pelo autocadastro ou pelo
+console) recebe o papel padrão e, com ele, `CUSTOMER`, nunca um papel de operador.
 
-As senhas, o secret e o *direct access grants* (password grant, fora do OAuth
-2.1) existem apenas para o laboratório local: não há frontend, e scripts e
-coleções HTTP precisam obter tokens diretamente.
+Para se registrar, abra `http://localhost:8180/realms/mercatus/account` no
+navegador e use o link de registro da página de login. A mesma página "minha
+conta" permite trocar e-mail e senha.
+
+O realm base não contém usuários nem secrets. As senhas de teste, o valor padrão
+do secret e o *direct access grants* (password grant, fora do OAuth 2.1) existem
+apenas no laboratório local, onde scripts e coleções HTTP obtêm tokens
+diretamente.
 
 Para obter um token de usuário e um token de serviço:
 
 ```bash
 curl -s http://localhost:8180/realms/mercatus/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=mercatus-cli \
+  -d grant_type=password -d client_id=mercatus-dev-tools \
   -d username=customer1 -d password=customer1
 
 curl -s http://localhost:8180/realms/mercatus/protocol/openid-connect/token \
@@ -194,19 +216,25 @@ O campo `access_token` da resposta vai no header `Authorization: Bearer <token>`
 
 ### Alterar o realm
 
-A importação só acontece quando o realm ainda não existe; nas subidas seguintes
-o log mostra `Realm 'mercatus' already exists. Import skipped`. Para aplicar uma
-mudança feita no arquivo, apague o realm `mercatus` pelo console e reinicie o
-Keycloak, ou recrie o database `keycloak`:
+A importação do realm base só acontece quando o realm ainda não existe; nas
+subidas seguintes o log mostra `Realm 'mercatus' already exists. Import skipped`.
+Para aplicar uma mudança feita no arquivo base, apague o realm `mercatus` pelo
+console e reinicie o Keycloak, ou recrie o database `keycloak` (a semente local é
+reaplicada em seguida):
 
 ```bash
 docker compose -f compose/docker-compose.yml --profile core --profile security stop keycloak
 docker compose -f compose/docker-compose.yml --profile core exec postgres psql -U mercatus -d mercatus -c 'DROP DATABASE keycloak;' -c 'CREATE DATABASE keycloak;'
-docker compose -f compose/docker-compose.yml --profile core --profile security up -d --wait keycloak
+docker compose -f compose/docker-compose.yml --profile core --profile security up -d keycloak keycloak-local-seed
 ```
 
+Um item novo na semente local é aplicado sem recriar nada:
+`docker compose -f compose/docker-compose.yml --profile core --profile security up keycloak-local-seed`.
+Itens já existentes não são alterados pela semente.
+
 Recriar o database apaga usuários criados manualmente e gera novos `sub` para os
-usuários de teste.
+usuários de teste. Como os serviços ligam o cadastro do cliente ao `sub` do token,
+cadastros feitos antes da recriação deixam de pertencer a qualquer login.
 
 ## Limites atuais
 
