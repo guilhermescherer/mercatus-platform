@@ -81,6 +81,8 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      ORDER_SERVICE_CLIENT_SECRET: ${ORDER_SERVICE_CLIENT_SECRET:-order-service-dev-secret}
+      CUSTOMER_SERVICE_CLIENT_SECRET: ${CUSTOMER_SERVICE_CLIENT_SECRET:-customer-service-dev-secret}
       JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx512m"
     ports:
       - "${KEYCLOAK_PORT:-8180}:8080"
@@ -91,6 +93,25 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+
+  keycloak-local-seed:
+    image: quay.io/keycloak/keycloak:26.8.1
+    profiles: ["security"]
+    container_name: mercatus-keycloak-local-seed
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        /opt/keycloak/bin/kcadm.sh config credentials --server http://keycloak:8080 --realm master --user "$$KEYCLOAK_ADMIN" --password "$$KEYCLOAK_ADMIN_PASSWORD" &&
+        /opt/keycloak/bin/kcadm.sh create partialImport -r mercatus -o -f /opt/keycloak/seed/local-seed.json
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./keycloak-local:/opt/keycloak/seed:ro
+    restart: "no"
 
 volumes:
   postgres-data:
