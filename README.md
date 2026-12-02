@@ -164,7 +164,7 @@ O realm é dividido em duas partes:
 
 | Arquivo | Conteúdo | Ambientes |
 |---|---|---|
-| `compose/keycloak/mercatus-realm.json` | o realm base: configurações, papéis, papel padrão e o cliente `order-service`, com o secret vindo da variável `ORDER_SERVICE_CLIENT_SECRET` | todos |
+| `compose/keycloak/mercatus-realm.json` | o realm base: configurações, papéis, papel padrão e os clientes `order-service` e `customer-service`, com os secrets vindos de variáveis de ambiente | todos |
 | `compose/keycloak-local/local-seed.json` | a semente de laboratório: o cliente `mercatus-dev-tools` e os usuários de teste | só local |
 
 O Keycloak importa o realm base na subida (`--import-realm`), substituindo
@@ -190,6 +190,21 @@ Os papéis chegam no token em `realm_access.roles`. Como `ADMIN` é composto, o
 token do administrador traz `ADMIN` e `OPERATOR`. Os usuários de teste têm só os
 papéis declarados na semente; qualquer usuário novo (pelo autocadastro ou pelo
 console) recebe o papel padrão e, com ele, `CUSTOMER`, nunca um papel de operador.
+
+Cada token diz para quem foi emitido no claim `aud` (audience), e cada serviço
+aceita só tokens que tragam o próprio nome. As audiences vêm de mappers no
+próprio cliente:
+
+| Cliente | `aud` | Pode chamar |
+|---|---|---|
+| `mercatus-dev-tools` | `api-gateway`, `catalog-service`, `customer-service`, `inventory-service`, `order-service` | a API pelo gateway ou cada serviço direto |
+| `order-service` | `catalog-service`, `customer-service` | só Catalog e Customer |
+| `customer-service` | `realm-management` (vem do papel `manage-users`) | só a Admin API do Keycloak |
+
+Os clientes do realm recebem só os client scopes que usam: `basic` (`sub`),
+`roles` (`realm_access`) e, no `mercatus-dev-tools`, `email`. Nenhum scope
+opcional. Por isso os tokens não trazem `preferred_username`, `acr` nem dados de
+perfil.
 
 Para se registrar, abra `http://localhost:8180/realms/mercatus/account` no
 navegador e use o link de registro da página de login. A mesma página "minha
