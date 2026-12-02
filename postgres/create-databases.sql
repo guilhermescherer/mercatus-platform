@@ -1,0 +1,5 @@
+CREATE DATABASE catalog;
+CREATE DATABASE customer;
+CREATE DATABASE inventory;
+CREATE DATABASE "order";
+CREATE DATABASE keycloak;
