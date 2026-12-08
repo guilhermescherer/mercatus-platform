@@ -18,8 +18,8 @@ postgres/create-databases.sql  um database por serviço e o do Keycloak
 |---|---|---|---|
 | `catalog-service` | `catalog` | — | — (só valida tokens) |
 | `customer-service` | `customer` | — | `customer-service` (Admin API do Keycloak) |
-| `inventory-service` | `inventory` | consome `inventory.commands.v1`, publica `inventory.events.v1` | — |
-| `order-service` | `order` | publica `inventory.commands.v1`, consome `inventory.events.v1` | `order-service` (chama Catalog e Customer) |
+| `inventory-service` | `inventory` | consome `inventory.commands.v1`, publica `inventory.events.v1` e `inventory.commands.v1-dlt` | — |
+| `order-service` | `order` | publica `inventory.commands.v1` e `inventory.events.v1-dlt`, consome `inventory.events.v1` | `order-service` (chama Catalog e Customer) |
 | `api-gateway` | — | — | — (só valida tokens) |
 
 Todos validam JWT emitidos pelo realm `mercatus` e exigem o próprio nome no claim
@@ -36,10 +36,17 @@ porque `order` é palavra reservada) e `keycloak`. Nenhum serviço lê o databas
 replicação é do ambiente. A criação automática de tópicos deve ficar desligada, para que
 só os tópicos declarados existam.
 
+Cada tópico consumido tem um tópico `<nome>-dlt` (*dead letter topic*), com o **mesmo
+número de partições**: o consumidor publica ali, na mesma partição e com a mesma chave e
+valor, a mensagem que não conseguiu processar, com o erro e a origem (tópico, partição,
+offset) nos headers `kafka_dlt-*`.
+
 | Tópico | Partições | Chave | Conteúdo |
 |---|---|---|---|
 | `inventory.commands.v1` | 1 | `orderId` | comandos do Order para o Inventory (`ReserveInventory`, `ReleaseReservation`) |
 | `inventory.events.v1` | 1 | `orderId` | eventos do Inventory (`InventoryReserved`, `InventoryReservationFailed`, `ReservationReleased`, `ReservationExpired`) |
+| `inventory.commands.v1-dlt` | 1 | `orderId` | comandos que o Inventory não conseguiu processar |
+| `inventory.events.v1-dlt` | 1 | `orderId` | eventos que o Order não conseguiu processar |
 
 ## Keycloak: realm `mercatus`
 

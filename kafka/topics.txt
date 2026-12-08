@@ -1,2 +1,4 @@
 inventory.commands.v1 1
 inventory.events.v1 1
+inventory.commands.v1-dlt 1
+inventory.events.v1-dlt 1
